@@ -15,7 +15,7 @@ use crate::games::{ItemRow, NounFormsRow, level_rows};
 
 /// Askable forms for a filter, as the CTE `eligible(lexeme_id, number, gender,
 /// animacy, answer, rank)`. Binds: ?1 levels as JSON [[pos, max_rank, number], …],
-/// ?2 case, ?3 whole forms (bool), ?6 lexeme animacy (NULL for any; ?6 so that
+/// ?2 case, ?3 whole forms (bool), ?6 the only words ("number:lemma" keys as JSON, NULL for any; ?6 so that
 /// ?4 and ?5 stay free for the queries using it).
 const ELIGIBLE: &str = "
     WITH levels AS (
@@ -39,7 +39,7 @@ const ELIGIBLE: &str = "
            AND EXISTS (SELECT 1 FROM levels v
                         WHERE v.pos = l.pos AND v.number = f.number
                           AND l.frequency_rank <= v.max_rank)
-           AND (?6 IS NULL OR l.animacy = ?6)
+           AND (?6 IS NULL OR f.number || ':' || l.lemma IN (SELECT value FROM json_each(?6)))
     )";
 
 fn other(err: impl Into<BoxError>) -> RepoError {
@@ -53,6 +53,12 @@ fn filter_binds(filter: &GameFilter) -> (String, &'static str, bool) {
         filter.case.as_str(),
         filter.answer == AnswerKind::WholeForm,
     )
+}
+
+/// The filter's words as the parameter ?6 of `ELIGIBLE`.
+fn words_bind(filter: &GameFilter) -> Option<String> {
+    let words = filter.words.as_ref()?;
+    Some(serde_json::to_string(words).expect("plain data"))
 }
 
 #[derive(Clone)]
@@ -91,7 +97,7 @@ impl ExerciseRepository for SqliteExerciseRepository {
         .bind(whole)
         .bind(min_share)
         .bind(i64::try_from(max_zones).unwrap_or(i64::MAX))
-        .bind(filter.animacy.map(|a| a.as_str()))
+        .bind(words_bind(filter))
         .fetch_all(&self.pool)
         .await
         .map_err(other)
@@ -180,7 +186,7 @@ impl ExerciseRepository for SqliteExerciseRepository {
         .bind(whole)
         .bind(serde_json::to_string(zones).expect("plain data"))
         .bind(i64::try_from(count).unwrap_or(i64::MAX))
-        .bind(filter.animacy.map(|a| a.as_str()))
+        .bind(words_bind(filter))
         // One local user: whoever asks, the attempts are theirs.
         .bind(filter.rarer_known_by.is_some())
         .bind(i64::try_from(KNOWN_STREAK).expect("small"))

@@ -341,8 +341,10 @@ pub enum Determiner {
     OfTheFr,
     /// fr `{de}`: de / d’ without article (pas de chien, beaucoup de chiens).
     OfFr,
-    /// de `{zu der:dat}`: zum, zur, zu den.
-    ToTheDe,
+    /// en `{my}`, fr `{my}`: mon, ma, mes, de `{my:…}`: mein, meine, …
+    My,
+    /// de `{zu der:dat}`: zum, zur, zu den; likewise `in` (im, ins), `bei` and `von`.
+    PrepositionDe(&'static str),
 }
 
 /// The German case of the noun (Russian and German cases often differ: позвони́ть
@@ -365,9 +367,10 @@ pub struct NounSlot {
 
 impl NounSlot {
     /// A slot as written in a frame, without its braces:
-    /// - en: `the`, `a`, `` (bare)
-    /// - fr: `le`, `un`, `à le`, `de le`, `de`, ``
-    /// - de: `der:acc`, `ein:dat`, `kein:acc`, `zu der:dat`, `:nom` (bare), with
+    /// - en: `the`, `a`, `my`, `` (bare)
+    /// - fr: `le`, `un`, `à le`, `de le`, `de`, `my`, ``
+    /// - de: `der:acc`, `ein:dat`, `kein:acc`, `my:acc`, `zu der:dat`, `in der:dat`,
+    ///   `in der:acc`, `bei der:dat`, `an der:dat`, `von der:dat`, `:nom` (bare), with
     ///   case `nom`, `acc` or `dat`
     pub fn parse(locale: Locale, text: &str) -> Option<Self> {
         let (determiner, case) = match locale {
@@ -376,6 +379,7 @@ impl NounSlot {
                     "" => Determiner::Bare,
                     "the" => Determiner::Definite,
                     "a" => Determiner::Indefinite,
+                    "my" => Determiner::My,
                     _ => return None,
                 },
                 GermanCase::Nominative,
@@ -388,6 +392,7 @@ impl NounSlot {
                     "à le" => Determiner::ToTheFr,
                     "de le" => Determiner::OfTheFr,
                     "de" => Determiner::OfFr,
+                    "my" => Determiner::My,
                     _ => return None,
                 },
                 GermanCase::Nominative,
@@ -405,7 +410,12 @@ impl NounSlot {
                     "der" => Determiner::Definite,
                     "ein" => Determiner::Indefinite,
                     "kein" => Determiner::Negative,
-                    "zu der" if case == GermanCase::Dative => Determiner::ToTheDe,
+                    "my" => Determiner::My,
+                    "in der" if case != GermanCase::Nominative => Determiner::PrepositionDe("in"),
+                    "zu der" if case == GermanCase::Dative => Determiner::PrepositionDe("zu"),
+                    "bei der" if case == GermanCase::Dative => Determiner::PrepositionDe("bei"),
+                    "an der" if case == GermanCase::Dative => Determiner::PrepositionDe("an"),
+                    "von der" if case == GermanCase::Dative => Determiner::PrepositionDe("von"),
                     _ => return None,
                 };
                 (determiner, case)
@@ -462,6 +472,7 @@ fn german_case_form(noun: &NounForms, text: String, plural: bool, case: GermanCa
 fn english_article(determiner: Determiner, text: &str, plural: bool) -> String {
     match determiner {
         Determiner::Definite => "the ".into(),
+        Determiner::My => "my ".into(),
         Determiner::Indefinite if !plural => {
             if english_vowel_sound(text) {
                 "an ".into()
@@ -573,7 +584,12 @@ fn french_article(
         (Determiner::Indefinite, _, _, Some(true)) => "une ",
         (Determiner::Indefinite, ..) => "",
 
-        (Determiner::Negative | Determiner::ToTheDe, ..) => "",
+        (Determiner::My, true, ..) => "mes ",
+        // mon amie: ma isn't elided.
+        (Determiner::My, _, false, Some(true)) => "ma ",
+        (Determiner::My, ..) => "mon ",
+
+        (Determiner::Negative | Determiner::PrepositionDe(_), ..) => "",
     };
     article.to_owned()
 }
@@ -609,15 +625,23 @@ fn german_article(
             if case == Dative { "keinen" } else { "keine" }.to_owned()
         }
         (Determiner::Negative, Some(c)) => format!("k{}", indefinite[c]),
-        (Determiner::ToTheDe, Some(c)) => match definite[c] {
-            "dem" => "zum".to_owned(),
-            "der" => "zur".to_owned(),
-            other => format!("zu {other}"),
+        (Determiner::My, Some(3)) => if case == Dative { "meinen" } else { "meine" }.to_owned(),
+        (Determiner::My, Some(c)) => format!("m{}", indefinite[c]),
+        (Determiner::PrepositionDe(preposition), Some(c)) => match (preposition, definite[c]) {
+            ("zu", "dem") => "zum".to_owned(),
+            ("zu", "der") => "zur".to_owned(),
+            ("in", "dem") => "im".to_owned(),
+            ("in", "das") => "ins".to_owned(),
+            ("an", "dem") => "am".to_owned(),
+            ("bei", "dem") => "beim".to_owned(),
+            ("von", "dem") => "vom".to_owned(),
+            (_, article) => format!("{preposition} {article}"),
         },
         // Gender unknown: the noun alone, or both endings.
         (Determiner::Indefinite, None) => "ein(e)".to_owned(),
         (Determiner::Negative, None) => "kein(e)".to_owned(),
-        (Determiner::ToTheDe, None) => "zu".to_owned(),
+        (Determiner::My, None) => "mein(e)".to_owned(),
+        (Determiner::PrepositionDe(preposition), None) => preposition.to_owned(),
         _ => String::new(),
     };
     if word.is_empty() {
@@ -653,6 +677,31 @@ mod tests {
         NounSlot::parse(locale, slot)
             .unwrap_or_else(|| panic!("{slot}"))
             .phrase(noun, number)
+    }
+
+    #[test]
+    fn possessives_and_german_contractions() {
+        let amie = noun(Locale::Fr, "amie", Some("amies"), Some(Feminine));
+        let soeur = noun(Locale::Fr, "sœur", Some("sœurs"), Some(Feminine));
+        assert_eq!(phrase(Locale::Fr, "my", &amie, Singular), "mon amie");
+        assert_eq!(phrase(Locale::Fr, "my", &soeur, Singular), "ma sœur");
+        assert_eq!(phrase(Locale::Fr, "my", &soeur, Plural), "mes sœurs");
+
+        let bruder = noun(Locale::De, "Bruder", Some("Brüder"), Some(Masculine));
+        let my = |slot, number| phrase(Locale::De, slot, &bruder, number);
+        assert_eq!(my("my:acc", Singular), "meinen Bruder");
+        assert_eq!(my("my:dat", Singular), "meinem Bruder");
+        assert_eq!(my("my:nom", Plural), "meine Brüder");
+        assert_eq!(my("my:dat", Plural), "meinen Brüdern");
+
+        let museum = noun(Locale::De, "Museum", Some("Museen"), Some(Neuter));
+        let schule = noun(Locale::De, "Schule", Some("Schulen"), Some(Feminine));
+        let de = |slot, noun| phrase(Locale::De, slot, noun, Singular);
+        assert_eq!(de("in der:dat", &museum), "im Museum");
+        assert_eq!(de("in der:acc", &museum), "ins Museum");
+        assert_eq!(de("in der:acc", &schule), "in die Schule");
+        assert_eq!(de("bei der:dat", &museum), "beim Museum");
+        assert_eq!(de("von der:dat", &museum), "vom Museum");
     }
 
     #[test]

@@ -50,6 +50,58 @@ pub const PRONOUNS: &[&str] = &[
     "иной",
 ];
 
+/// Nouns whose rows have wrong endings (оса́доки for оса́дки, уны́ние as the
+/// prepositional): too few to have a rule.
+const MISDECLINED: &[&str] = &[
+    "осадок",
+    "постоялец",
+    "обломок",
+    "посланец",
+    "чехол",
+    "глухарь",
+    "лапоть",
+    "дождевик",
+    "лещ",
+    "безразличие",
+    "уныние",
+    "воронко",
+    "остриё",
+];
+
+/// Nouns with a good singular but wrong plural endings (роста́ for ро́сты,
+/// любителя́ for люби́тели, неве́стки as the accusative).
+const MISDECLINED_PLURAL: &[&str] = &[
+    "рост",
+    "юг",
+    "пуск",
+    "запуск",
+    "любитель",
+    "флигель",
+    "гастроном",
+    "брюхо",
+    "зубок",
+    "отдыхающий",
+    "невестка",
+    "мошка",
+];
+
+/// Things declined like living beings (пластик with the accusative пластика), at
+/// least in the meaning given (тупик: dead end, not puffin).
+const NOT_ANIMATE: &[&str] = &[
+    "пластик",
+    "тупик",
+    "счётчик",
+    "передатчик",
+    "истребитель",
+    "преобразователь",
+    "распределитель",
+    "манок",
+    "туфелька",
+    "босоножка",
+    "галочка",
+    "мурашка",
+];
+
 const NOUN_FORM_COLUMNS: [(&str, Case, Number); 12] = [
     ("sg_nom", Case::Nominative, Number::Singular),
     ("sg_gen", Case::Genitive, Number::Singular),
@@ -210,7 +262,7 @@ pub fn parse_nouns(tsv: &str) -> Result<Parsed, ParseError> {
         }
         let is_indeclinable = row.cell(indeclinable) == "1";
 
-        let forms: Vec<NewForm> = form_columns
+        let mut forms: Vec<NewForm> = form_columns
             .iter()
             .flat_map(|&(column, slot)| {
                 (0..)
@@ -225,24 +277,121 @@ pub fn parse_nouns(tsv: &str) -> Result<Parsed, ParseError> {
             continue;
         }
 
+        let gender = match row.cell(gender) {
+            "m" => Some(Gender::Masculine),
+            "f" => Some(Gender::Feminine),
+            "n" => Some(Gender::Neuter),
+            // "both" (сирота), "pl", or unknown
+            _ => soft_sign_gender(lemma, &forms),
+        };
+        let mut animacy = match row.cell(animate) {
+            "1" => Some(Animacy::Animate),
+            "0" => Some(Animacy::Inanimate),
+            _ => None,
+        };
+        let all_wrong =
+            MISDECLINED.contains(&lemma) || declined_as_another_type(lemma, gender, &forms);
+        let plural_wrong = MISDECLINED_PLURAL.contains(&lemma);
+        let accusative_unsure = NOT_ANIMATE.contains(&lemma)
+            || animacy.is_some_and(|a| contradicts_accusative(a, gender, &forms));
+        if accusative_unsure {
+            animacy = None;
+        }
+        for form in &mut forms {
+            let Slot { case, number, .. } = form.slot;
+            let depends_on_animacy =
+                case == Case::Accusative && accusative_depends_on_animacy(number, gender);
+            if all_wrong
+                || (plural_wrong && number == Number::Plural)
+                || (accusative_unsure && depends_on_animacy)
+            {
+                // Never ask for its ending: the right one would count as wrong.
+                *form = NewForm::whole(&form.stressed_form, form.slot, form.variant);
+            }
+        }
+
         parsed.lexemes.push(NewLexeme {
-            gender: match row.cell(gender) {
-                "m" => Some(Gender::Masculine),
-                "f" => Some(Gender::Feminine),
-                "n" => Some(Gender::Neuter),
-                _ => None, // "both" (сирота), "pl", or unknown
-            },
-            animacy: match row.cell(animate) {
-                "1" => Some(Animacy::Animate),
-                "0" => Some(Animacy::Inanimate),
-                _ => None,
-            },
+            gender,
+            animacy,
             indeclinable: is_indeclinable,
             forms,
             ..basics.lexeme("nouns", &row, PartOfSpeech::Noun)
         });
     }
     Ok(parsed)
+}
+
+/// The main form in a case and number.
+fn main_form(forms: &[NewForm], case: Case, number: Number) -> Option<&str> {
+    forms
+        .iter()
+        .find(|f| f.slot == Slot::new(case, number) && f.variant == 0)
+        .map(|f| f.form.as_str())
+}
+
+/// The main form in a case of the singular.
+fn singular(forms: &[NewForm], case: Case) -> Option<&str> {
+    main_form(forms, case, Number::Singular)
+}
+
+/// In the plural always, in the singular for masculine nouns (or those that may be).
+fn accusative_depends_on_animacy(number: Number, gender: Option<Gender>) -> bool {
+    number == Number::Plural || !matches!(gender, Some(Gender::Feminine | Gender::Neuter))
+}
+
+/// Whether the accusative is that of the other animacy than the row says. Either
+/// may be wrong (генерал is called a thing, участок declined like a person), so
+/// neither can be taught.
+fn contradicts_accusative(animacy: Animacy, gender: Option<Gender>, forms: &[NewForm]) -> bool {
+    Number::ALL.iter().any(|&number| {
+        if !accusative_depends_on_animacy(number, gender) {
+            return false;
+        }
+        let form = |case| main_form(forms, case, number);
+        let (Some(nominative), Some(genitive), Some(accusative)) = (
+            form(Case::Nominative),
+            form(Case::Genitive),
+            form(Case::Accusative),
+        ) else {
+            return false;
+        };
+        nominative != genitive
+            && match animacy {
+                Animacy::Animate => accusative == nominative,
+                Animacy::Inanimate => accusative == genitive,
+            }
+    })
+}
+
+/// The gender of a noun in -ь that comes without one, from its instrumental:
+/// зверем is masculine, тетрадью feminine. Without it the noun's declension
+/// would be unknown.
+fn soft_sign_gender(lemma: &str, forms: &[NewForm]) -> Option<Gender> {
+    if !lemma.ends_with('ь') {
+        return None;
+    }
+    let instrumental = singular(forms, Case::Instrumental)?;
+    if instrumental.ends_with("ью") {
+        Some(Gender::Feminine)
+    } else if instrumental.ends_with("ем") || instrumental.ends_with("ём") {
+        Some(Gender::Masculine)
+    } else {
+        None
+    }
+}
+
+/// Whether the row's singular belongs to another type of noun than its lemma: a
+/// few rows are mixed up (щепка with щепка, щепку, щепком as genitive, dative and
+/// instrumental; сочинитель with сочинителью).
+fn declined_as_another_type(lemma: &str, gender: Option<Gender>, forms: &[NewForm]) -> bool {
+    let expected: &[&str] = match (lemma.chars().last(), gender) {
+        (Some('а' | 'я'), _) => &["ой", "ей", "ёй", "ою", "ею", "ёю"],
+        (Some('ь'), Some(Gender::Feminine)) => &["ью"],
+        (Some('ь'), Some(Gender::Masculine)) => &["ем", "ём", "ом"],
+        _ => return false,
+    };
+    singular(forms, Case::Instrumental)
+        .is_some_and(|form| !lemma.ends_with("мя") && !expected.iter().any(|e| form.ends_with(e)))
 }
 
 /// Adjectives, and the pronouns in [`PRONOUNS`] that OpenRussian files with them.
@@ -292,7 +441,11 @@ pub fn variants(cell: &str) -> Vec<String> {
         if raw.is_empty() || raw.starts_with('*') {
             continue;
         }
-        let stressed = stress::from_apostrophes(raw);
+        let mut stressed = stress::from_apostrophes(raw);
+        // фро'нта': no telling which one is meant.
+        if stressed.matches(stress::STRESS_MARK).count() > 1 && !stressed.contains(['-', ' ']) {
+            stressed = stress::strip(&stressed);
+        }
         if stress::is_russian(&stressed) && !out.contains(&stressed) {
             out.push(stressed);
         }
@@ -353,6 +506,29 @@ mod tests {
     }
 
     #[test]
+    fn accusatives_that_contradict_the_animacy_are_not_asked() {
+        let general = |animate: &str, singular: &str, plural: &str| {
+            format!(
+                "генерал\tгенера'л\tgeneral\t\tm\t\t{animate}\t0\t0\t0\tгенера'л\tгенера'ла\tгенера'лу\t{singular}\tгенера'лом\tгенера'ле\tгенера'лы\tгенера'лов\tгенера'лам\t{plural}\tгенера'лами\tгенера'лах"
+            )
+        };
+        let singular = Slot::new(Case::Accusative, Number::Singular);
+        let plural = Slot::new(Case::Accusative, Number::Plural);
+
+        let parsed = nouns(&[&general("0", "генера'ла", "генера'лов")]);
+        let wrong = &parsed.lexemes[0];
+        assert_eq!(wrong.animacy, None);
+        assert!(form(wrong, singular, 0).irregular && form(wrong, plural, 0).irregular);
+        let genitive = Slot::new(Case::Genitive, Number::Singular);
+        assert!(!form(wrong, genitive, 0).irregular);
+
+        let parsed = nouns(&[&general("1", "генера'ла", "генера'лов")]);
+        let right = &parsed.lexemes[0];
+        assert_eq!(right.animacy, Some(Animacy::Animate));
+        assert!(!form(right, singular, 0).irregular && !form(right, plural, 0).irregular);
+    }
+
+    #[test]
     fn skips_starred_and_odd_variants() {
         assert_eq!(variants("*све'ты"), Vec::<String>::new());
         assert_eq!(
@@ -364,6 +540,7 @@ mod tests {
             ["ного\u{301}й", "ного\u{301}ю"]
         );
         assert_eq!(variants("MP3"), Vec::<String>::new());
+        assert_eq!(variants("фро'нта'"), ["фронта"]);
     }
 
     #[test]
@@ -388,6 +565,49 @@ mod tests {
         assert_eq!(parsed.lexemes[0].animacy, Some(Animacy::Animate));
         assert!(parsed.lexemes[1].indeclinable);
         assert!(parsed.lexemes[1].forms.iter().all(|f| f.irregular));
+    }
+
+    /// A noun row with the given lemma, gender and singular forms.
+    fn singular_row(lemma: &str, gender: &str, forms: [&str; 6]) -> String {
+        format!(
+            "{lemma}\t{lemma}\tx\t\t{gender}\t\t0\t0\t1\t0\t{}\t\t\t\t\t\t",
+            forms.join("\t")
+        )
+    }
+
+    #[test]
+    fn nouns_in_a_soft_sign_get_their_missing_gender() {
+        let zver = singular_row(
+            "зверь",
+            "",
+            ["зверь", "зверя", "зверю", "зверя", "зверем", "звере"],
+        );
+        let tret = singular_row(
+            "треть",
+            "",
+            ["треть", "трети", "трети", "треть", "третью", "трети"],
+        );
+        let parsed = nouns(&[&zver, &tret]);
+        assert_eq!(parsed.lexemes[0].gender, Some(Gender::Masculine));
+        assert_eq!(parsed.lexemes[1].gender, Some(Gender::Feminine));
+    }
+
+    #[test]
+    fn mixed_up_rows_are_never_asked() {
+        let shchepka = singular_row(
+            "щепка",
+            "f",
+            ["щепок", "щепка", "щепку", "щепок", "щепком", "щепке"],
+        );
+        let put = singular_row(
+            "путь",
+            "m",
+            ["путь", "пути", "пути", "путь", "путём", "пути"],
+        );
+        let parsed = nouns(&[&shchepka, &put, KNIGA]);
+        assert!(parsed.lexemes[0].forms.iter().all(|f| f.irregular));
+        assert!(parsed.lexemes[1].forms.iter().all(|f| !f.irregular));
+        assert!(parsed.lexemes[2].forms.iter().all(|f| !f.irregular));
     }
 
     #[test]

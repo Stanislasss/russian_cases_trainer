@@ -41,7 +41,7 @@ macro_rules! contract_tests {
             a_batch_asks_each_word_once,
             the_dictionary_form_is_never_asked,
             personal_pronouns_are_asked_as_whole_forms,
-            animacy_filters_keep_only_such_nouns,
+            word_filters_keep_only_those_words,
             known_words_come_up_less_often,
         );
     };
@@ -138,7 +138,7 @@ fn filter(levels: &[LevelId], case: Case) -> GameFilter {
         answer: levels[0].answer,
         levels,
         case,
-        animacy: None,
+        words: None,
         rarer_known_by: None,
     }
 }
@@ -467,58 +467,46 @@ pub async fn personal_pronouns_are_asked_as_whole_forms(db: impl Seed) {
     assert_eq!(accepted, ["его", "него"]);
 }
 
-pub async fn animacy_filters_keep_only_such_nouns(db: impl Seed) {
+pub async fn word_filters_keep_only_those_words(db: impl Seed) {
     use Number::*;
-    let with_animacy = |mut word: NewLexeme, animacy| {
-        word.animacy = Some(animacy);
-        word
-    };
+    let forms: &[(Number, &[&str])] = &[
+        (Singular, &["столо\u{301}м"]),
+        (Plural, &["стола\u{301}ми"]),
+    ];
     let repo = db
         .seed(&[
-            with_animacy(
-                noun("брат", 1, false, &[(Singular, &["бра\u{301}том"])], &[]),
-                Animacy::Animate,
-            ),
-            with_animacy(
-                noun("стол", 2, false, &[(Singular, &["столо\u{301}м"])], &[]),
-                Animacy::Inanimate,
-            ),
+            noun("брат", 1, false, &[(Singular, &["бра\u{301}том"])], &[]),
+            noun("стол", 2, false, forms, &[]),
         ])
         .await;
-    let only = |animacy| GameFilter {
-        animacy: Some(animacy),
-        ..filter(&[LevelId::BasicNouns], Case::Instrumental)
+    let only = |words: &[&str]| GameFilter {
+        words: Some(words.iter().map(|w| (*w).to_owned()).collect()),
+        ..filter(&[LevelId::IntermediateNouns], Case::Instrumental)
     };
-    let lemmas = |items: Vec<application::game::GameItem>| -> Vec<String> {
-        items.into_iter().map(|i| i.stressed_lemma).collect()
+    let zones = ["ом".to_owned(), "ами".to_owned()];
+    let found = async |words: &[&str]| -> Vec<(String, Number)> {
+        let items = repo.random_items(&only(words), &zones, 10).await.unwrap();
+        items
+            .into_iter()
+            .map(|i| (i.stressed_lemma, i.number))
+            .collect()
     };
 
-    let animate = repo
-        .random_items(&only(Animacy::Animate), &["ом".into()], 10)
-        .await
-        .unwrap();
-    assert_eq!(lemmas(animate), ["брат"]);
-    let inanimate = repo
-        .random_items(&only(Animacy::Inanimate), &["ом".into()], 10)
-        .await
-        .unwrap();
-    assert_eq!(lemmas(inanimate), ["стол"]);
-    let mut any = lemmas(
-        repo.random_items(
-            &filter(&[LevelId::BasicNouns], Case::Instrumental),
-            &["ом".into()],
-            10,
-        )
-        .await
-        .unwrap(),
+    assert_eq!(
+        found(&["singular:брат"]).await,
+        [("брат".to_owned(), Singular)]
     );
-    any.sort();
-    assert_eq!(any, ["брат", "стол"]);
+    // Each word in the numbers named only.
+    assert_eq!(
+        found(&["plural:стол", "plural:брат"]).await,
+        [("стол".to_owned(), Plural)]
+    );
+    assert!(found(&[]).await.is_empty());
     let zones = repo
-        .zones(&only(Animacy::Animate), MIN_ZONE_SHARE, MAX_ZONES)
+        .zones(&only(&["plural:стол"]), MIN_ZONE_SHARE, MAX_ZONES)
         .await
         .unwrap();
-    assert_eq!(zones, ["ом"]);
+    assert_eq!(zones, ["ами"]);
 }
 
 /// Known words get a quarter of the weight: of книга (known) and стол, one word

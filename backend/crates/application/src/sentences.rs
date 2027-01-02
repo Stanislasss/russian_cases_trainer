@@ -2,20 +2,22 @@
 //! The player picks the case first, then the ending; each frame says which case
 //! it needs and why (`domain::sentences`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use domain::game::{AnswerKind, LevelId, LevelSpec};
 use domain::grammar::{Case, Locale, Number, PartOfSpeech};
 use domain::noun_phrase::NounForms;
 use domain::rules::Paradigm;
+use domain::sentence_words::gloss;
 use domain::sentences::{TEMPLATES, Template};
+use domain::stress;
 use domain::user::UserId;
 use rand::seq::SliceRandom;
 
 use crate::game::{
     Attempt, AttemptRepository, ExerciseRepository, GameError, GameFilter, GameItem, MAX_BATCH,
-    MAX_ZONES, MIN_ZONE_SHARE, check_attempts, rarer_known_by, sort_like_the_paradigm,
+    MAX_ZONES, MIN_ZONE_SHARE, check_attempts, rarer_known_by, sort_like_the_paradigm, word_key,
 };
 use crate::preferences::PreferenceRepository;
 
@@ -67,7 +69,8 @@ impl SentenceGame {
     /// Up to `count` sentences with nouns from `levels` (noun levels only), the
     /// `cases` taking turns. `numbers` replaces the levels' own (basic nouns are
     /// singular only); `None` keeps them. Frames no word fits are skipped, so
-    /// fewer may come back. Words `player` knows come up less often, as in the
+    /// fewer may come back. Only nouns that make sense in a frame come up, each in
+    /// such a frame. Words `player` knows come up less often, as in the
     /// endings game.
     pub async fn new_batch(
         &self,
@@ -98,70 +101,58 @@ impl SentenceGame {
             }
         }
 
-        // Only frames of the chosen cases that the levels can fill (no
-        // plural-only frames for singular levels).
-        let fits = |t: &Template| {
-            cases.contains(&t.case)
-                && t.numbers
-                    .iter()
-                    .any(|n| specs.iter().any(|s| s.numbers.contains(n)))
-        };
-        let picked = pick_templates(count, fits);
+        // How many sentences each case gets: they take turns, in random order.
+        // Cases that no frame has nouns for in these numbers sit out (a
+        // nominative singular would just be the dictionary form).
+        let mut order: Vec<Case> = Case::ALL
+            .iter()
+            .copied()
+            .filter(|case| cases.contains(case) && !words_for(&specs, *case).is_empty())
+            .collect();
+        order.shuffle(&mut rand::rng());
         let known_by = rarer_known_by(self.preferences.as_ref(), player).await?;
 
-        // The ending buttons of each case, shared by all its frames.
+        // The ending buttons of each case, and nouns that fit its frames, with
+        // spares so that no word comes twice.
         let mut zones: HashMap<Case, Vec<String>> = HashMap::new();
-        for case in picked.iter().map(|t| t.case) {
-            if zones.contains_key(&case) {
-                continue;
-            }
-            let filter = filter(&specs, case, Number::ALL, None);
+        let mut words: HashMap<Case, Vec<GameItem>> = HashMap::new();
+        for &case in order.iter().take(count) {
+            let filter = filter(&specs, case);
             let mut case_zones = self
                 .exercises
                 .zones(&filter, MIN_ZONE_SHARE, MAX_ZONES)
                 .await?;
             sort_like_the_paradigm(&mut case_zones, case, true);
+            if !case_zones.is_empty() {
+                let filter = GameFilter {
+                    words: Some(words_for(&specs, case)),
+                    rarer_known_by: known_by,
+                    ..filter
+                };
+                let items = self
+                    .exercises
+                    .random_items(&filter, &case_zones, (count * 2).min(MAX_BATCH))
+                    .await?;
+                words.insert(case, items);
+            }
             zones.insert(case, case_zones);
         }
 
-        // One query per kind of frame (same words), with spares so that no word
-        // comes twice.
-        let mut groups: Vec<(&'static Template, usize, Vec<GameItem>)> = Vec::new();
-        for template in &picked {
-            match groups.iter_mut().find(|(t, _, _)| same_words(t, template)) {
-                Some((_, n, _)) => *n += 1,
-                None => groups.push((template, 1, Vec::new())),
-            }
-        }
-        for (template, n, words) in &mut groups {
-            let case_zones = &zones[&template.case];
-            let filter = GameFilter {
-                rarer_known_by: known_by,
-                ..filter(&specs, template.case, template.numbers, template.animacy)
-            };
-            if case_zones.is_empty() || filter.levels.is_empty() {
-                continue;
-            }
-            *words = self
-                .exercises
-                .random_items(&filter, case_zones, (*n * 2).min(MAX_BATCH))
-                .await?;
-        }
-
         let mut used = HashSet::new();
+        let mut uses: HashMap<&'static str, usize> = HashMap::new();
         let mut items = Vec::new();
-        for template in picked {
-            let group = groups
-                .iter_mut()
-                .find(|(t, _, _)| same_words(t, template))
-                .map(|(_, _, w)| w);
-            let Some(word) = group.and_then(|w| {
-                let i = w.iter().position(|w| !used.contains(&w.lexeme_id))?;
-                Some(w.remove(i))
-            }) else {
+        for i in 0..count {
+            let Some(&case) = order.get(i % order.len().max(1)) else {
+                break;
+            };
+            let Some((word, template)) = words
+                .get_mut(&case)
+                .and_then(|words| next_sentence(case, words, &used, &uses))
+            else {
                 continue;
             };
             used.insert(word.lexeme_id);
+            *uses.entry(template.id).or_default() += 1;
             items.push(SentenceItem {
                 before: template.before_for(&word.stressed_form),
                 template,
@@ -214,31 +205,49 @@ impl SentenceGame {
     }
 }
 
-/// `count` frames that `fit`, the cases taking turns in random order; a case's
-/// frames repeat only once they're all used. Cases without such frames sit out.
-fn pick_templates(count: usize, fit: impl Fn(&Template) -> bool) -> Vec<&'static Template> {
+/// The next unused word of `words` and a frame of `case` for it: one of those
+/// used least so far, at random. Words that only fit frames used more often wait,
+/// so that the sentences vary.
+fn next_sentence(
+    case: Case,
+    words: &mut Vec<GameItem>,
+    used: &HashSet<i64>,
+    uses: &HashMap<&'static str, usize>,
+) -> Option<(GameItem, &'static Template)> {
     let mut rng = rand::rng();
-    let mut cases: Vec<Case> = Case::ALL
+    words.retain(|w| !used.contains(&w.lexeme_id));
+    let times_used = |t: &Template| uses.get(t.id).copied().unwrap_or(0);
+    let (_, index, template) = words
         .iter()
-        .copied()
-        .filter(|c| TEMPLATES.iter().any(|t| t.case == *c && fit(t)))
-        .collect();
-    if cases.is_empty() {
-        return Vec::new();
-    }
-    cases.shuffle(&mut rng);
-    let mut left: HashMap<Case, Vec<&'static Template>> = HashMap::new();
-    (0..count)
-        .map(|i| {
-            let case = cases[i % cases.len()];
-            let pool = left.entry(case).or_default();
-            if pool.is_empty() {
-                pool.extend(TEMPLATES.iter().filter(|t| t.case == case && fit(t)));
-                pool.shuffle(&mut rng);
-            }
-            pool.pop().expect("the case has fitting frames")
+        .enumerate()
+        .filter_map(|(i, word)| {
+            let lemma = stress::strip(&word.stressed_lemma);
+            let mut frames: Vec<&'static Template> = TEMPLATES
+                .iter()
+                .filter(|t| t.case == case && t.takes(&lemma, word.number))
+                .collect();
+            frames.shuffle(&mut rng);
+            let template = frames.into_iter().min_by_key(|t| times_used(t))?;
+            Some((times_used(template), i, template))
         })
-        .collect()
+        .min_by_key(|&(times, i, _)| (times, i))?;
+    Some((words.remove(index), template))
+}
+
+/// The nouns that fit some frame of `case`, in the levels' numbers.
+fn words_for(specs: &[LevelSpec], case: Case) -> Vec<String> {
+    let keys: BTreeSet<String> = Number::ALL
+        .iter()
+        .filter(|n| specs.iter().any(|s| s.numbers.contains(n)))
+        .flat_map(|&n| {
+            TEMPLATES
+                .iter()
+                .filter(move |t| t.case == case)
+                .flat_map(move |t| t.words_in(n))
+                .map(move |lemma| word_key(lemma, n))
+        })
+        .collect();
+    keys.into_iter().collect()
 }
 
 /// Whether the word is shown in the nominative plural rather than its
@@ -248,8 +257,8 @@ fn shows_the_plural(template: &Template, word: &GameItem) -> bool {
     word.number == Number::Plural && template.case != Case::Nominative
 }
 
-/// The noun with its article for each language of the frame: from its forms
-/// in that language, or else from its first meaning there.
+/// The noun with its article for each language of the frame: from its checked
+/// translation, its forms in that language, or else its first meaning there.
 fn noun_phrases(
     template: &Template,
     word: &GameItem,
@@ -262,14 +271,17 @@ fn noun_phrases(
     } else {
         word.number
     };
+    let lemma = stress::strip(&word.stressed_lemma);
     template
         .translations
         .iter()
         .filter_map(|&(locale, _)| {
-            let noun = forms
-                .iter()
-                .find(|(id, n)| *id == word.lexeme_id && n.locale == locale)
-                .map(|(_, n)| n.clone())
+            let noun = gloss(&lemma, locale)
+                .or_else(|| {
+                    let of_word =
+                        |(id, n): &&(i64, NounForms)| *id == word.lexeme_id && n.locale == locale;
+                    forms.iter().find(of_word).map(|(_, n)| n.clone())
+                })
                 .or_else(|| {
                     let (_, meaning) = word.translations.iter().find(|(l, _)| *l == locale)?;
                     NounForms::from_meaning(locale, meaning)
@@ -279,38 +291,13 @@ fn noun_phrases(
         .collect()
 }
 
-/// Frames that take the same words (same case, numbers and animacy).
-fn same_words(a: &Template, b: &Template) -> bool {
-    a.case == b.case && a.numbers == b.numbers && a.animacy == b.animacy
-}
-
-/// The levels restricted to the frame's numbers (a level without any of them
-/// drops out), in one case.
-fn filter(
-    specs: &[LevelSpec],
-    case: Case,
-    numbers: &'static [Number],
-    animacy: Option<domain::grammar::Animacy>,
-) -> GameFilter {
-    let levels = specs
-        .iter()
-        .filter_map(|spec| {
-            let both = |n: &Number| spec.numbers.contains(n) && numbers.contains(n);
-            let numbers: &'static [Number] = match (both(&Number::Singular), both(&Number::Plural))
-            {
-                (true, true) => Number::ALL,
-                (true, false) => &[Number::Singular],
-                (false, true) => &[Number::Plural],
-                (false, false) => return None,
-            };
-            Some(LevelSpec { numbers, ..*spec })
-        })
-        .collect();
+/// The levels in one case, any word.
+fn filter(specs: &[LevelSpec], case: Case) -> GameFilter {
     GameFilter {
-        levels,
+        levels: specs.to_vec(),
         case,
         answer: AnswerKind::Ending,
-        animacy,
+        words: None,
         rarer_known_by: None,
     }
 }
@@ -320,13 +307,13 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use domain::grammar::{Animacy, Locale};
+    use domain::grammar::Locale;
 
     use super::*;
     use crate::ports::RepoError;
     use crate::preferences::FakePreferences;
 
-    /// Words per (case, animacy); records the filters it was asked with.
+    /// Gives the words the filter names; records the filters it was asked with.
     #[derive(Default)]
     struct FakeWords {
         filters: Mutex<Vec<GameFilter>>,
@@ -334,12 +321,12 @@ mod tests {
         empty: Vec<Case>,
     }
 
-    fn word(id: i64, case: Case, animacy: Option<Animacy>) -> GameItem {
+    fn word(id: i64, lemma: &str, number: Number) -> GameItem {
         GameItem {
             lexeme_id: id,
-            stressed_lemma: format!("{case}-{animacy:?}-{id}"),
+            stressed_lemma: lemma.into(),
             translations: vec![(Locale::En, "word".into())],
-            number: Number::Singular,
+            number,
             gender: None,
             animacy: None,
             answer: "а".into(),
@@ -347,6 +334,13 @@ mod tests {
             stressed_form: "окно\u{301}".into(),
             paradigm: None,
         }
+    }
+
+    /// The same id for a noun in every case and number: exercises the dedup.
+    fn id(lemma: &str) -> i64 {
+        lemma
+            .chars()
+            .fold(0, |id, c| (id * 31 + c as i64) % 1_000_000_007)
     }
 
     #[async_trait]
@@ -371,11 +365,15 @@ mod tests {
             count: usize,
         ) -> Result<Vec<GameItem>, RepoError> {
             self.filters.lock().unwrap().push(filter.clone());
-            let base = Case::ALL.iter().position(|c| *c == filter.case).unwrap() as i64 * 1000
-                + if filter.animacy.is_some() { 500 } else { 0 };
-            // Overlapping ids between calls of the same case: exercises the dedup.
-            Ok((0..count as i64)
-                .map(|i| word(base + i, filter.case, filter.animacy))
+            let mut keys = filter.words.clone().unwrap();
+            keys.shuffle(&mut rand::rng());
+            let mut seen = HashSet::new();
+            Ok(keys
+                .iter()
+                .map(|key| key.split_once(':').unwrap())
+                .filter(|(_, lemma)| seen.insert(*lemma))
+                .take(count)
+                .map(|(number, lemma)| word(id(lemma), lemma, number.parse().unwrap()))
                 .collect())
         }
     }
@@ -420,12 +418,14 @@ mod tests {
         let ids: HashSet<i64> = batch.items.iter().map(|i| i.word.lexeme_id).collect();
         assert_eq!(ids.len(), 12);
         assert_eq!(batch.zones.len(), 6);
-        // Frames keep their requirements.
+        // Every noun makes sense in its frame.
         for item in &batch.items {
             assert!(
-                item.template.animacy.is_none() || item.word.stressed_lemma.contains("Some"),
-                "{}",
-                item.template.id
+                item.template
+                    .takes(&item.word.stressed_lemma, item.word.number),
+                "{}: {}",
+                item.template.id,
+                item.word.stressed_lemma
             );
         }
     }
@@ -465,7 +465,7 @@ mod tests {
             batch
                 .items
                 .iter()
-                .all(|i| i.template.numbers.contains(&Number::Singular))
+                .all(|i| i.word.number == Number::Singular)
         );
         for filter in words.filters.lock().unwrap().iter() {
             assert!(
@@ -599,11 +599,9 @@ mod tests {
             zones: &[String],
             count: usize,
         ) -> Result<Vec<GameItem>, RepoError> {
-            let mut items = self.0.random_items(filter, zones, count).await?;
+            let items = self.0.random_items(filter, zones, count).await?;
             // Plural levels only here: the words come in the plural.
-            for item in &mut items {
-                item.number = Number::Plural;
-            }
+            assert!(items.iter().all(|i| i.number == Number::Plural));
             Ok(items)
         }
 
@@ -658,7 +656,7 @@ mod tests {
     #[test]
     fn nouns_get_their_article_in_each_language() {
         let call = TEMPLATES.iter().find(|t| t.id == "dat.call").unwrap();
-        let mut sobaka = word(7, Case::Dative, Some(Animacy::Animate));
+        let mut sobaka = word(7, "слон", Number::Singular);
         sobaka.translations = vec![
             (Locale::En, "dog; hound".into()),
             (Locale::Fr, "chien".into()),
@@ -672,6 +670,7 @@ mod tests {
             plural_only: false,
             oblique: None,
         };
+        // (слон has no checked translation, so these are used.)
         let phrases = noun_phrases(call, &sobaka, &[(7, hund.clone()), (8, hund)]);
         assert_eq!(
             phrases,

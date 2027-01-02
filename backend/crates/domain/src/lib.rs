@@ -6,6 +6,7 @@ pub mod inflection;
 pub mod lexicon;
 pub mod noun_phrase;
 pub mod rules;
+pub mod sentence_words;
 pub mod sentences;
 pub mod stress;
 pub mod surname;

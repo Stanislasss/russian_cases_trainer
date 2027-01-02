@@ -28,8 +28,25 @@ export const de: GrammarTexts = {
     correct: 'Richtige Form',
     yourChoice: 'Deine Wahl',
     usedFor: (ending, owners) => `${ending} steht bei: ${owners}.`,
-    sameCell: (ending) =>
-      `${ending} gehört zur richtigen Endungsgruppe, aber hier entscheidet die Rechtschreibregel über den Buchstaben.`,
+    column: (ending, columns, asked) =>
+      `${ending} ist bei dieser Art von Wörtern die Endung für: ${columns}. Gefragt ist hier: ${asked}.`,
+    animate: 'Ein Mensch oder Tier: Der Akkusativ ist wie der Genitiv.',
+    inanimate: 'Ein Ding: Der Akkusativ ist wie der Nominativ.',
+    onlyLiving: (ending) =>
+      `${ending} ist eine Genitivendung: Im Akkusativ haben sie nur Menschen und Tiere.`,
+    onlyThings: (ending) => `${ending} ist eine Nominativendung: Im Akkusativ haben sie nur Dinge.`,
+    softStem: (ending, chosen) =>
+      `Der Stamm ist weich (wie bei Wörtern auf -ь, -й, -я, -е und Adjektiven auf -ний), deshalb steht ${ending}, nicht ${chosen}.`,
+    hardStem: (ending, chosen) =>
+      `Der Stamm endet auf einen harten Konsonanten, deshalb steht ${ending}, nicht ${chosen}.`,
+    stressedO:
+      'Nach ж ш щ ч ц schreibt man eine betonte Endung mit о: ножо́м, отцо́м. Nur unbetont wird es zu е.',
+    stressedYo: 'Die Endung ist hier betont, deshalb wird е zu ё: словарём, семьёй.',
+    unstressedYo:
+      'ё ist immer betont. Hier liegt die Betonung auf dem Stamm, also hat die Endung е.',
+    genitivePlural:
+      'Der Genitiv Plural hängt vom Stamm ab. Wörter auf -а und -о verlieren die Endung (книг, мест); -я wird nach Konsonant zu -ь (неде́ль) und nach Vokal zu -й (галере́й); -е wird zu -ей (поле́й), nach ж ш щ ч ц fällt es weg (жили́щ). Manche Wörter muss man lernen: свече́й, дя́дей, пла́тьев, очко́в.',
+    exception: (ending) => `Dieses Wort ist eine Ausnahme: ${ending} muss man lernen.`,
     noTable: 'Dieses Wort wird unregelmäßig dekliniert: siehe die Ausnahmen.',
     continue: 'Weiter',
   },
@@ -59,7 +76,7 @@ export const de: GrammarTexts = {
     noun_iya: 'Substantive auf -ия',
     noun_feminine_soft_sign: 'Feminina auf -ь',
     noun_plural_only: 'Substantive nur im Plural',
-    adjective_hard: 'Adjektive auf -ый (hart)',
+    adjective_hard: 'Harte Adjektive auf -ый (-ий nach г к х ж ш щ ч)',
     adjective_soft: 'Adjektive auf -ий (weich)',
     adjective_stressed: 'Adjektive auf betontes -ой',
     pronoun_possessive: 'мой, твой, свой',
@@ -108,6 +125,10 @@ export const de: GrammarTexts = {
         stressedA: {
           title: 'Plural auf betontes -а́/-я́',
           detail: 'Manche Maskulina haben im Plural -а́ statt -ы.',
+        },
+        neuterI: {
+          title: 'Neutrum Plural auf -и',
+          detail: 'Die meisten Neutra auf -ко und einige andere haben -и statt -а.',
         },
         plural_ya: {
           title: 'Plural auf -ья',
@@ -172,7 +193,7 @@ export const de: GrammarTexts = {
         irregularPlural: {
           title: 'Unregelmäßiger Genitiv Plural',
           detail:
-            'Einige häufige Substantive haben einen kurzen oder anderen Genitiv Plural, der nach Zahlen steht.',
+            'Einige häufige Substantive haben einen kurzen oder anderen Genitiv Plural. Nach Zahlen ab fünf steht челове́к statt люде́й: пять челове́к.',
         },
         partitive: {
           title: 'Partitiv auf -у/-ю',
@@ -202,7 +223,7 @@ export const de: GrammarTexts = {
           translations: ['Ich bin zwanzig.', 'Mir ist kalt.', 'Wir müssen gehen.'],
         },
         prepositions: {
-          title: 'Nach к (zu), по (entlang, durch), благодаря́, вопреки́',
+          title: 'Nach к (zu), по (entlang, durch; скуча́ть по: vermissen), благодаря́, вопреки́',
           translations: ['Ich gehe zum Arzt.', 'Wir gehen im Park spazieren.'],
         },
         verbs: {
@@ -255,7 +276,7 @@ export const de: GrammarTexts = {
         },
         feminineSoftSign: {
           title: 'Feminina auf -ь',
-          detail: 'Der Akkusativ ist gleich dem Nominativ, auch bei Personen.',
+          detail: 'Im Singular ist der Akkusativ gleich dem Nominativ, auch bei Personen.',
         },
         masculineA: {
           title: 'Maskulina auf -а/-я',
@@ -286,7 +307,7 @@ export const de: GrammarTexts = {
         },
         verbs: {
           title: 'Nach einigen Verben',
-          detail: 'занима́ться, интересова́ться, горди́ться, по́льзоваться…',
+          detail: 'занима́ться, интересова́ться, горди́ться, любова́ться, по́льзоваться…',
           translations: ['Sport treiben', 'sich für Geschichte interessieren'],
         },
         time: {

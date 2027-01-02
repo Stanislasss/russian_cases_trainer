@@ -42,8 +42,23 @@ export interface GrammarTexts {
     yourChoice: string
     /** "-ом is used for: …" */
     usedFor: (ending: string, owners: string) => string
-    /** The choice is one of the right cell's endings, but the wrong one here. */
-    sameCell: (ending: string) => string
+    /** The choice is this word's ending in another number or gender. */
+    column: (ending: string, columns: string, asked: string) => string
+    /** The accusative of a living being, of a thing. */
+    animate: string
+    inanimate: string
+    /** The choice is the accusative for the other of the two. */
+    onlyLiving: (ending: string) => string
+    onlyThings: (ending: string) => string
+    /** -ам and -ям: which one a soft (hard) stem takes. */
+    softStem: (ending: string, chosen: string) => string
+    hardStem: (ending: string, chosen: string) => string
+    stressedO: string
+    stressedYo: string
+    unstressedYo: string
+    genitivePlural: string
+    /** The right ending is irregular and no listed exception covers it. */
+    exception: (ending: string) => string
     noTable: string
     continue: string
   }

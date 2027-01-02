@@ -29,8 +29,26 @@ export const fr: GrammarTexts = {
     correct: 'Forme correcte',
     yourChoice: 'Votre choix',
     usedFor: (ending, owners) => `${ending} s’emploie pour : ${owners}.`,
-    sameCell: (ending) =>
-      `${ending} est la bonne famille de terminaisons, mais ici la règle d’orthographe décide de la lettre.`,
+    column: (ending, columns, asked) =>
+      `Pour ce type de mot, ${ending} est la terminaison pour : ${columns}. Demandé ici : ${asked}.`,
+    animate: 'Une personne ou un animal : l’accusatif est comme le génitif.',
+    inanimate: 'Une chose : l’accusatif est comme le nominatif.',
+    onlyLiving: (ending) =>
+      `${ending} est une terminaison du génitif : à l’accusatif, seuls les personnes et les animaux la prennent.`,
+    onlyThings: (ending) =>
+      `${ending} est une terminaison du nominatif : à l’accusatif, seules les choses la prennent.`,
+    softStem: (ending, chosen) =>
+      `Le radical est mou (comme pour les mots en -ь, -й, -я, -е et les adjectifs en -ний) : il prend ${ending}, pas ${chosen}.`,
+    hardStem: (ending, chosen) =>
+      `Le radical se termine par une consonne dure : il prend ${ending}, pas ${chosen}.`,
+    stressedO:
+      'Après ж ш щ ч ц, une terminaison accentuée s’écrit avec о : ножо́м, отцо́м. Elle ne passe à е que sans accent.',
+    stressedYo: 'La terminaison est accentuée ici, donc е devient ё : словарём, семьёй.',
+    unstressedYo:
+      'ё est toujours accentué. Ici l’accent est sur le radical, la terminaison a donc е.',
+    genitivePlural:
+      'Le génitif pluriel dépend du radical. Les mots en -а et -о perdent la terminaison (книг, мест) ; -я devient -ь après une consonne (неде́ль) et -й après une voyelle (галере́й) ; -е devient -ей (поле́й), ou disparaît après ж ш щ ч ц (жили́щ). Certains mots sont à apprendre : свече́й, дя́дей, пла́тьев, очко́в.',
+    exception: (ending) => `Ce mot est une exception : ${ending} est à apprendre.`,
     noTable: 'Ce mot se décline de façon irrégulière : voir les exceptions.',
     continue: 'Continuer',
   },
@@ -60,7 +78,7 @@ export const fr: GrammarTexts = {
     noun_iya: 'Noms en -ия',
     noun_feminine_soft_sign: 'Noms féminins en -ь',
     noun_plural_only: 'Noms toujours au pluriel',
-    adjective_hard: 'Adjectifs en -ый (durs)',
+    adjective_hard: 'Adjectifs durs en -ый (-ий après г к х ж ш щ ч)',
     adjective_soft: 'Adjectifs en -ий (mous)',
     adjective_stressed: 'Adjectifs en -ой accentué',
     pronoun_possessive: 'мой, твой, свой',
@@ -109,6 +127,11 @@ export const fr: GrammarTexts = {
         stressedA: {
           title: 'Pluriel en -а́/-я́ accentué',
           detail: 'Certains noms masculins prennent -а́ au lieu de -ы au pluriel.',
+        },
+        neuterI: {
+          title: 'Pluriel neutre en -и',
+          detail:
+            'La plupart des noms neutres en -ко, et quelques autres, prennent -и au lieu de -а.',
         },
         plural_ya: {
           title: 'Pluriel en -ья',
@@ -173,7 +196,7 @@ export const fr: GrammarTexts = {
         irregularPlural: {
           title: 'Génitif pluriel irrégulier',
           detail:
-            'Quelques noms courants ont un génitif pluriel court ou différent, employé après les nombres.',
+            'Quelques noms courants ont un génitif pluriel court ou différent. Après les nombres à partir de cinq, on emploie челове́к et non люде́й : пять челове́к.',
         },
         partitive: {
           title: 'Partitif en -у/-ю',
@@ -204,7 +227,8 @@ export const fr: GrammarTexts = {
           translations: ['J’ai vingt ans.', 'J’ai froid.', 'Nous devons y aller.'],
         },
         prepositions: {
-          title: 'Après к (vers), по (le long de, dans), благодаря́, вопреки́',
+          title:
+            'Après к (vers), по (le long de, dans ; скуча́ть по : s’ennuyer de), благодаря́, вопреки́',
           translations: ['Je vais chez le médecin.', 'Nous nous promenons dans le parc.'],
         },
         verbs: {
@@ -257,7 +281,7 @@ export const fr: GrammarTexts = {
         },
         feminineSoftSign: {
           title: 'Noms féminins en -ь',
-          detail: 'L’accusatif est identique au nominatif, même pour les personnes.',
+          detail: 'Au singulier, l’accusatif est identique au nominatif, même pour les personnes.',
         },
         masculineA: {
           title: 'Noms masculins en -а/-я',
@@ -293,7 +317,7 @@ export const fr: GrammarTexts = {
         },
         verbs: {
           title: 'Après certains verbes',
-          detail: 'занима́ться, интересова́ться, горди́ться, по́льзоваться…',
+          detail: 'занима́ться, интересова́ться, горди́ться, любова́ться, по́льзоваться…',
           translations: ['faire du sport', 's’intéresser à l’histoire'],
         },
         time: {

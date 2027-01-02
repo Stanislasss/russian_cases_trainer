@@ -28,8 +28,25 @@ export const en: GrammarTexts = {
     correct: 'Correct form',
     yourChoice: 'Your choice',
     usedFor: (ending, owners) => `${ending} is used for: ${owners}.`,
-    sameCell: (ending) =>
-      `${ending} is the right ending family, but here the spelling rule decides the letter.`,
+    column: (ending, columns, asked) =>
+      `${ending} is the ending of this type of word for: ${columns}. Asked here: ${asked}.`,
+    animate: 'A person or animal: the accusative is like the genitive.',
+    inanimate: 'A thing: the accusative is like the nominative.',
+    onlyLiving: (ending) =>
+      `${ending} is a genitive ending: in the accusative only people and animals take it.`,
+    onlyThings: (ending) =>
+      `${ending} is a nominative ending: in the accusative only things take it.`,
+    softStem: (ending, chosen) =>
+      `The stem is soft (as in words in -ь, -й, -я, -е and adjectives in -ний), so it takes ${ending}, not ${chosen}.`,
+    hardStem: (ending, chosen) =>
+      `The stem ends in a hard consonant, so it takes ${ending}, not ${chosen}.`,
+    stressedO:
+      'After ж ш щ ч ц, a stressed ending is written with о: ножо́м, отцо́м. Only unstressed it becomes е.',
+    stressedYo: 'The ending is stressed here, so е becomes ё: словарём, семьёй.',
+    unstressedYo: 'ё is always stressed. Here the stress is on the stem, so the ending has е.',
+    genitivePlural:
+      'The genitive plural depends on the stem. Words in -а and -о drop the ending (книг, мест); -я becomes -ь after a consonant (неде́ль) and -й after a vowel (галере́й); -е becomes -ей (поле́й), or nothing after ж ш щ ч ц (жили́щ). Some words have to be learnt: свече́й, дя́дей, пла́тьев, очко́в.',
+    exception: (ending) => `This word is an exception: ${ending} has to be learnt.`,
     noTable: 'This word declines irregularly: see the exceptions.',
     continue: 'Continue',
   },
@@ -54,7 +71,7 @@ export const en: GrammarTexts = {
     noun_iya: 'Nouns in -ия',
     noun_feminine_soft_sign: 'Feminine nouns in -ь',
     noun_plural_only: 'Plural-only nouns',
-    adjective_hard: 'Adjectives in -ый (hard)',
+    adjective_hard: 'Hard adjectives in -ый (-ий after г к х ж ш щ ч)',
     adjective_soft: 'Adjectives in -ий (soft)',
     adjective_stressed: 'Adjectives in stressed -ой',
     pronoun_possessive: 'мой, твой, свой',
@@ -103,6 +120,10 @@ export const en: GrammarTexts = {
         stressedA: {
           title: 'Plural in stressed -а́/-я́',
           detail: 'Some masculine nouns take -а́ instead of -ы in the plural.',
+        },
+        neuterI: {
+          title: 'Neuter plural in -и',
+          detail: 'Most neuter nouns in -ко, and a few others, take -и instead of -а.',
         },
         plural_ya: {
           title: 'Plural in -ья',
@@ -166,7 +187,7 @@ export const en: GrammarTexts = {
         irregularPlural: {
           title: 'Irregular genitive plural',
           detail:
-            'Some common nouns have a short or different genitive plural, used after numbers.',
+            'Some common nouns have a short or different genitive plural. After numbers from five on, челове́к is used instead of люде́й: пять челове́к.',
         },
         partitive: {
           title: 'Partitive -у/-ю',
@@ -196,7 +217,7 @@ export const en: GrammarTexts = {
           translations: ["I'm twenty.", "I'm cold.", 'We have to go.'],
         },
         prepositions: {
-          title: 'After к (towards), по (along, around), благодаря́, вопреки́',
+          title: 'After к (towards), по (along, around; скуча́ть по: to miss), благодаря́, вопреки́',
           translations: ["I'm going to the doctor.", 'We walk in the park.'],
         },
         verbs: {
@@ -249,7 +270,7 @@ export const en: GrammarTexts = {
         },
         feminineSoftSign: {
           title: 'Feminine nouns in -ь',
-          detail: 'The accusative is the same as the nominative, even for people.',
+          detail: 'In the singular, the accusative is the same as the nominative, even for people.',
         },
         masculineA: {
           title: 'Masculine nouns in -а/-я',
@@ -285,7 +306,7 @@ export const en: GrammarTexts = {
         },
         verbs: {
           title: 'After some verbs',
-          detail: 'занима́ться, интересова́ться, горди́ться, по́льзоваться…',
+          detail: 'занима́ться, интересова́ться, горди́ться, любова́ться, по́льзоваться…',
           translations: ['to do sport', 'to be interested in history'],
         },
         time: {

@@ -40,6 +40,14 @@ const STRESSED_ADJECTIVAL: Pattern = Pattern {
     plural: ["ые", "ых", "ым", "ых", "ыми", "ых"],
 };
 
+/// Донско́й: и instead of ы after г, к, х (Донски́м, Донски́е).
+const STRESSED_VELAR: Pattern = Pattern {
+    lemma_ending: "ой",
+    masculine: ["ой", "ого", "ому", "ого", "им", "ом"],
+    feminine: STRESSED_ADJECTIVAL.feminine,
+    plural: SOFT_ADJECTIVAL.plural,
+};
+
 const CASES: [Case; 6] = [
     Case::Nominative,
     Case::Genitive,
@@ -57,6 +65,8 @@ fn pattern(lemma: &str) -> Option<&'static Pattern> {
         Some(&MIXED)
     } else if lemma.ends_with("ский") || lemma.ends_with("цкий") {
         Some(&SOFT_ADJECTIVAL)
+    } else if ["гой", "кой", "хой"].iter().any(|s| lemma.ends_with(s)) {
+        Some(&STRESSED_VELAR)
     } else if lemma.ends_with("ой") {
         Some(&STRESSED_ADJECTIVAL)
     } else {
@@ -144,6 +154,20 @@ mod tests {
                 None
             ),
             "Пушкиных"
+        );
+    }
+
+    #[test]
+    fn no_y_after_velars() {
+        let forms = decline("Донской").unwrap();
+        let m = Some(Gender::Masculine);
+        assert_eq!(
+            form(&forms, Case::Instrumental, Number::Singular, m),
+            "Донским"
+        );
+        assert_eq!(
+            form(&forms, Case::Genitive, Number::Plural, None),
+            "Донских"
         );
     }
 

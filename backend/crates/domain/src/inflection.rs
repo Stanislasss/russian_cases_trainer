@@ -131,8 +131,33 @@ pub fn split_adjective_form(
     gender: Option<Gender>,
 ) -> Split {
     match adjective_stem(lemma) {
-        Some(stem) => split_with(&stem, form, adjective_endings(case, number, gender)),
+        Some(stem) => match split_with(&stem, form, adjective_endings(case, number, gender)) {
+            Split::Regular { ending, .. } if !fits_adjective(lemma, &stem, &ending) => {
+                Split::Irregular
+            }
+            split => split,
+        },
         None => Split::Irregular,
+    }
+}
+
+/// Whether an ending is spelled as this adjective's must be. The word lists have
+/// a few misspelled rows (педагогическых, производственнего); asking for them
+/// would count the right answer as wrong.
+fn fits_adjective(lemma: &str, stem: &str, ending: &str) -> bool {
+    let (Some(last), Some(first)) = (stem.chars().last(), ending.chars().next()) else {
+        return true;
+    };
+    if "гкхжшщч".contains(last) {
+        return first != 'ы' && first != 'я' && first != 'ю';
+    }
+    let lemma = plain(lemma);
+    let soft = "иеяю".contains(first);
+    if lemma.ends_with("ий") {
+        soft
+    } else {
+        // ку́цый → ку́цего
+        !soft || (last == 'ц' && first == 'е')
     }
 }
 
@@ -223,6 +248,25 @@ mod tests {
             stem: stem.to_owned(),
             ending: ending.to_owned(),
         }
+    }
+
+    #[test]
+    fn misspelled_adjective_forms_are_irregular() {
+        let split = |lemma, form| split_adjective_form(lemma, form, Genitive, Plural, None);
+        assert_eq!(
+            split("педагогический", "педагогических"),
+            regular("педагогическ", "их")
+        );
+        assert_eq!(split("педагогический", "педагогическых"), Split::Irregular);
+        assert_eq!(
+            split("производственный", "производственних"),
+            Split::Irregular
+        );
+        assert_eq!(split("синий", "синих"), regular("син", "их"));
+        assert_eq!(split("большой", "больших"), regular("больш", "их"));
+        let short =
+            |form| split_adjective_form("куцый", form, Genitive, Singular, Some(Gender::Masculine));
+        assert_eq!(short("куцего"), regular("куц", "его"));
     }
 
     #[test]

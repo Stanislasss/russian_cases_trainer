@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { CaseRulesLink } from './CaseRulesLink'
-import { explain, type Item } from './explain'
+import { explain, type Explanation, type Item, type Reason } from './explain'
 import { answerLabel, type AnswerKind, endingLabel } from './format'
 import { Listen } from './Listen'
-import { type Case, CASES } from './paradigms'
+import { type Case, CASES, type Column } from './paradigms'
 import { useGrammarTexts } from './texts'
+import type { Entry, GrammarTexts } from './texts/types'
 
 interface Props {
   item: Item
@@ -16,7 +17,7 @@ interface Props {
   speak?: (text: string) => void
 }
 
-/** Why an answer is wrong: the word's rule, the right ending, and where the choice belongs. */
+/** Why an answer is wrong: the word's rule, the right ending, and what is wrong with the choice. */
 export function RuleCard({ item, chosen, gameCase, answerKind, speak }: Props) {
   const { t } = useTranslation()
   const g = useGrammarTexts()
@@ -49,13 +50,13 @@ export function RuleCard({ item, chosen, gameCase, answerKind, speak }: Props) {
         </div>
       )}
 
-      {e.paradigm && e.paradigm !== 'personal_pronoun' && e.cell && e.column && (
+      {e.paradigm && e.paradigm !== 'personal_pronoun' && e.column && (
         <div>
           <p className="font-medium">
             {g.paradigms[e.paradigm]} · {caseName(gameCase)} · {g.columns[e.column]}
           </p>
           <p className="mt-1">
-            {e.cell.endings.map((ending, i) => (
+            {e.endings.map((ending, i) => (
               <span key={ending}>
                 {i > 0 && ' / '}
                 <span className={ending === item.answer ? 'font-bold text-green-800' : ''}>
@@ -63,27 +64,37 @@ export function RuleCard({ item, chosen, gameCase, answerKind, speak }: Props) {
                 </span>
               </span>
             ))}
-            <span className="ml-2 text-slate-600">({e.cell.example})</span>
-            {speak && <Listen text={e.cell.example} speak={speak} />}
+            {/* города́: not the -ы of the table. */}
+            {e.exception && (
+              <>
+                <span className="mx-1 text-slate-400">→</span>
+                <span className="font-bold text-green-800">{endingLabel(item.answer)}</span>
+              </>
+            )}
+            {e.example && (
+              <>
+                <span className="ml-2 text-slate-600">({e.example})</span>
+                {speak && <Listen text={e.example} speak={speak} />}
+              </>
+            )}
           </p>
-          {e.cell.animacy && <p className="mt-1 text-slate-600">{g.animacy}</p>}
+          {e.animate !== undefined && (
+            <p className="mt-1 text-slate-600">
+              {e.animate ? g.explanation.animate : g.explanation.inanimate}
+            </p>
+          )}
         </div>
       )}
 
-      {e.spelling.map((rule) => (
-        <p key={rule} className="rounded bg-white/70 p-2">
-          <span className="font-medium">{g.spelling[rule].title}.</span> {g.spelling[rule].detail}
-        </p>
-      ))}
-
-      {e.sameCell && e.spelling.length > 0 && <p>{g.explanation.sameCell(chosenLabel)}</p>}
-      {e.usedFor.length > 0 && (
-        <p>
-          {g.explanation.usedFor(
-            chosenLabel,
-            e.usedFor.map((o) => `${g.paradigms[o.paradigm]} (${o.example})`).join('; '),
-          )}
-        </p>
+      {e.exception && <ExceptionNote exception={e.exception} answer={item.answer} g={g} />}
+      {e.reason && (
+        <ReasonNote
+          reason={e.reason}
+          chosen={chosenLabel}
+          answer={answerLabel(item.answer, answerKind)}
+          asked={e.column}
+          g={g}
+        />
       )}
       {e.chosenPronoun.length > 0 && (
         <p>
@@ -98,4 +109,74 @@ export function RuleCard({ item, chosen, gameCase, answerKind, speak }: Props) {
       <CaseRulesLink gameCase={gameCase} anchor={e.paradigm ?? undefined} />
     </aside>
   )
+}
+
+/** A rule in a box: its title, then the details. */
+function Rule({ title, detail }: Entry) {
+  return (
+    <p className="rounded bg-white/70 p-2">
+      <span className="font-medium">{title}.</span> {detail}
+    </p>
+  )
+}
+
+/** Why the right ending isn't the one of the word's table. */
+function ExceptionNote({
+  exception,
+  answer,
+  g,
+}: {
+  exception: NonNullable<Explanation['exception']>
+  answer: string
+  g: GrammarTexts
+}) {
+  if (exception === 'other') return <p>{g.explanation.exception(endingLabel(answer))}</p>
+  // The exception ids are typed per case; an explanation's belongs to its case.
+  const entries = g.cases[exception.case].exceptions as Record<string, Entry>
+  return <Rule {...entries[exception.id]} />
+}
+
+/** What is wrong with the choice. */
+function ReasonNote({
+  reason,
+  chosen,
+  answer,
+  asked,
+  g,
+}: {
+  reason: Reason
+  chosen: string
+  answer: string
+  asked?: Column
+  g: GrammarTexts
+}) {
+  const columns = (names: Column[]) => names.map((c) => g.columns[c]).join(', ')
+  const text = g.explanation
+  switch (reason.kind) {
+    case 'spelling':
+      return <Rule {...g.spelling[reason.rule]} />
+    case 'stressedO':
+      return <p>{text.stressedO}</p>
+    case 'yo':
+      return <p>{reason.stressed ? text.stressedYo : text.unstressedYo}</p>
+    case 'stem':
+      return <p>{reason.soft ? text.softStem(answer, chosen) : text.hardStem(answer, chosen)}</p>
+    case 'animacy':
+      return <p>{reason.animate ? text.onlyThings(chosen) : text.onlyLiving(chosen)}</p>
+    case 'column':
+      return <p>{text.column(chosen, columns(reason.columns), asked ? g.columns[asked] : '')}</p>
+    case 'genitivePlural':
+      return <p>{text.genitivePlural}</p>
+    case 'otherWords':
+      return (
+        <p>
+          {text.usedFor(
+            chosen,
+            reason.owners
+              .map((o) => `${g.paradigms[o.paradigm]}, ${columns(o.columns)} (${o.example})`)
+              .join('; '),
+          )}
+        </p>
+      )
+  }
 }

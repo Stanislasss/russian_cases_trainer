@@ -36,10 +36,16 @@ pub struct GameFilter {
     pub case: Case,
     /// Shared by all levels of a game.
     pub answer: AnswerKind,
-    /// Only nouns of this animacy (sentence frames that need someone); `None`: any word.
-    pub animacy: Option<Animacy>,
+    /// Only these words, as [`word_key`]s (nouns that fit a sentence); `None`: any word.
+    pub words: Option<Vec<String>>,
     /// Words this player knows in `case` come up less often; `None`: all alike.
     pub rarer_known_by: Option<UserId>,
+}
+
+/// A dictionary form (no stress marks) in one number, as in [`GameFilter::words`]:
+/// "plural:кошка".
+pub fn word_key(lemma: &str, number: Number) -> String {
+    format!("{number}:{lemma}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,7 +217,7 @@ impl EndingsGame {
             levels: specs,
             case,
             answer,
-            animacy: None,
+            words: None,
             rarer_known_by: rarer_known_by(self.preferences.as_ref(), player).await?,
         };
 
