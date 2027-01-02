@@ -96,6 +96,13 @@ export const en: GrammarTexts = {
       detail: 'These letters are never followed by я or ю in endings.',
     },
   },
+  frameNotes: {
+    'nom.live': 'The subject can come after the verb. живу́т agrees with it: who lives here? → кто?',
+    'nom.table':
+      'The subject can come after the verb. лежа́т agrees with it: what is lying on the table? → что?',
+    'nom.where':
+      'The verb “to be” is left out in the present. The noun is what “is” somewhere, so it is the subject.',
+  },
   cases: {
     nominative: {
       purpose:

@@ -101,6 +101,14 @@ export const de: GrammarTexts = {
       detail: 'Auf diese Buchstaben folgt in Endungen nie я oder ю.',
     },
   },
+  frameNotes: {
+    'nom.live':
+      'Das Subjekt kann nach dem Verb stehen. живу́т richtet sich nach ihm: Wer wohnt hier? → кто?',
+    'nom.table':
+      'Das Subjekt kann nach dem Verb stehen. лежа́т richtet sich nach ihm: Was liegt auf dem Tisch? → что?',
+    'nom.where':
+      'Das Verb „sein“ fällt im Präsens weg. Das Substantiv nennt, was irgendwo „ist“, also ist es das Subjekt.',
+  },
   cases: {
     nominative: {
       purpose:

@@ -139,6 +139,10 @@ test('in nominative frames, where the plural is the answer, it is only labelled'
   })
   expect(await screen.findByText('ко́мната')).toBeInTheDocument()
   expect(screen.getByText('in the plural')).toBeInTheDocument()
+
+  // No verb to show that it's the subject, so the card says why.
+  fireEvent.click(screen.getByRole('button', { name: /^Accusative/ }))
+  expect(await screen.findByText(/“to be” is left out/)).toBeInTheDocument()
 })
 
 test('the sentence shows the noun and the translation with its meaning', async () => {
@@ -231,6 +235,17 @@ test('the noun can be heard, and a wrong ending plays the corrected sentence', a
   expect(await screen.findByText('кни́ге', { selector: 'p[lang=ru] strong' })).toBeInTheDocument()
   await waitFor(() => expect(spoken).toContain('Я ду́маю о кни́ге.'))
   expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
+})
+
+test('the sentence can be heard before it is answered, without giving the form away', async () => {
+  await startRound()
+  fireEvent.click(screen.getByRole('button', { name: 'Listen to the sentence' }))
+  await waitFor(() => expect(spoken).toEqual(['Я ду́маю о —.']))
+
+  fireEvent.click(screen.getByRole('button', { name: /^Prepositional/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '-и' })) // wrong: now it's shown
+  fireEvent.click(await screen.findByRole('button', { name: 'Listen to the sentence' }))
+  await waitFor(() => expect(spoken.filter((s) => s === 'Я ду́маю о кни́ге.')).toHaveLength(2))
 })
 
 test('the options go with the request', async () => {

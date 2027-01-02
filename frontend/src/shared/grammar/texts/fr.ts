@@ -103,6 +103,13 @@ export const fr: GrammarTexts = {
       detail: 'Ces lettres ne sont jamais suivies de я ou ю dans les terminaisons.',
     },
   },
+  frameNotes: {
+    'nom.live': 'Le sujet peut suivre le verbe. живу́т s’accorde avec lui : qui vit ici ? → кто?',
+    'nom.table':
+      'Le sujet peut suivre le verbe. лежа́т s’accorde avec lui : qu’est-ce qui se trouve sur la table ? → что?',
+    'nom.where':
+      'Au présent, le verbe « être » est omis. Le nom désigne ce qui « est » quelque part : c’est donc le sujet.',
+  },
   cases: {
     nominative: {
       purpose:

@@ -12,7 +12,7 @@ import { Button } from '../../shared/ui/Button'
 import { translationFor } from '../endings-game/format'
 import type { GrammaticalCase, SentenceItem } from './api'
 import { CaseExplanation } from './CaseExplanation'
-import { current, type Playing } from './gameReducer'
+import { current, fullSentence, type Playing, sentenceWithGap } from './gameReducer'
 
 interface Props {
   state: Playing
@@ -227,11 +227,12 @@ function Sentence({
           </span>
         )}
         {item.after}
-        {done && speak && (
+        {speak && (
           <button
             type="button"
-            onClick={() => speak(`${item.before}${item.word.stressed_form}${item.after}`)}
-            aria-label={t('game.listen')}
+            onClick={() => speak(done ? fullSentence(item) : sentenceWithGap(item))}
+            aria-label={t('game.listenSentence')}
+            title={t('game.listenSentence')}
             className="ml-2 rounded px-1 align-middle text-lg hover:bg-slate-100"
           >
             🔊

@@ -23,6 +23,8 @@ export type CaseTexts = {
 export interface GrammarTexts {
   title: string
   intro: string[]
+  /** Sentence frames (by template id) whose subject is easily taken for an object. */
+  frameNotes: Record<'nom.live' | 'nom.table' | 'nom.where', string>
   overview: string
   questions: string
   uses: string

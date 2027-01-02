@@ -108,6 +108,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
   }
 }
 
+/** The sentence before it's answered, as spoken: a pause for the noun (the voice
+ *  makes one at the dash). Its dictionary form would be wrong there, and the
+ *  right form is the answer. */
+export function sentenceWithGap(item: SentenceItem): string {
+  return `${item.before}—${item.after}`
+}
+
 /** The finished sentence, as spoken and shown after a right answer. */
 export function fullSentence(item: SentenceItem): string {
   return `${item.before}${item.word.stressed_form}${item.after}`

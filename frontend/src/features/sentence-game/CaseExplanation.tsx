@@ -18,6 +18,7 @@ export function CaseExplanation({ item, chosen }: Props) {
   // The use ids are typed per case; the frame's reason is one of its case's.
   const uses = (c: GrammaticalCase) => g.cases[c].uses as Record<string, UseEntry>
   const reason = uses(item.case)[item.reason]
+  const note = (g.frameNotes as Record<string, string>)[item.template_id]
   const caseName = (c: GrammaticalCase) => t(`cases.${c}`)
 
   return (
@@ -33,6 +34,7 @@ export function CaseExplanation({ item, chosen }: Props) {
         <div className="rounded bg-white/70 p-2">
           <p className="font-medium">{reason.title}</p>
           {reason.detail && <p className="text-slate-600">{reason.detail}</p>}
+          {note && <p className="text-slate-600">{note}</p>}
         </div>
       )}
       <div>
